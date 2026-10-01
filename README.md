@@ -1,54 +1,95 @@
 # Nemesis: System Architecture & Documentation
 
-> **Note:** This repository serves as the public architecture and system design showcase for Nemesis. The core application repository is maintained privately for security and operational integrity.
+> **Note:** This repository is the public architecture and system design showcase for Nemesis. The core application repository is private.
 
 ## Overview
-Nemesis is a production-grade, event-driven moderation platform built to handle real-time asynchronous data streams. It currently scales to support over 28,600+ users, utilizing a highly modular class-based architecture to ensure reliable performance, automated security, and 24/7 uptime.
+
+Nemesis is a production moderation platform for Discord. It handles commands, logs, tickets, and automod in real time, and it scales across many servers with a sharded bot process. Each server keeps its own layout and settings. Staff use a web dashboard for the same data the bot writes.
 
 ## Tech Stack & Infrastructure
-* **Backend:** Node.js, Discord.js (Gateway API)
-* **Database:** MongoDB (Relational state schemas), Local JSON (High-throughput transactional caching)
-* **Infrastructure:** Self-hosted Linux, Docker, PM2 Process Management
-* **Testing:** Jest, Rust (Regression testing)
+
+* **Backend:** Node.js, discord.js (Gateway)
+* **Database:** MongoDB for per-server settings, moderation logs, tickets, and XP. Local JSON for a few hot reads (word lists, open tickets).
+* **Processes:** Sharded Discord bot, dashboard API, and the public website
+* **Infrastructure:** Self-hosted Linux, PM2
+* **Plans:** Free, Pro, and Elite. The bot and the website share one feature list.
+* **Testing:** Jest, plus a Rust regression harness
+
+## Runtime
+
+Three processes share one MongoDB database. The website never calls Discord itself.
+
+| Process | Role |
+|---------|------|
+| Discord bot | Production starts a sharding manager. One worker runs per Discord shard and handles slash commands, gateway events, XP, voice channels, mutes, and logging. A single process is used for development. |
+| Dashboard API | A separate Express process. It serves auth, settings, tickets, live channel watch, and billing. Every Discord call from the API goes through one rate-limited REST client. |
+| Website | Marketing pages and the staff dashboard at nemesisbot.xyz. |
+
+Background work that has to hit Discord (restoring channel access, granting level roles) is queued and sent to the shard that owns that server. The queue stays in-process unless Redis is configured, in which case jobs survive a worker restart.
+
+### Where a server's layout lives
+
+After `/setup`, that server's channel and role IDs live in MongoDB. The bot keeps a short-lived in-memory copy so message handling does not query the database every time. The dashboard edits the same documents from the API process, and the bot refreshes its copy.
+
+There is no Administrator permission. The bot asks only for the permissions its modules use.
+
+## `/setup`
+
+Only the Discord server owner can run it. There are three paths:
+
+1. **Create it for me.** Nemesis builds the recommended roles, categories, and channels. A later run reuses the saved IDs, so a renamed channel is not duplicated.
+2. **Use what I have.** For a server that already has a layout. Nemesis fills each slot from an existing channel or role (saved ID first, then by name). It lists what is still missing — required logs, tickets, rules, general, and staff chat, plus optional extras — and asks the owner to create the gaps, leave them empty, or finish them in the dashboard. Creating the gaps does not hide or delete the server's other channels.
+3. **I'll map it.** Nothing is created. The owner assigns each slot on the dashboard Channels tab.
+
+If Nemesis is re-invited and saved roles were renamed or moved, it asks whether to restore the recommended names and order or keep the server's. Missing roles are recreated either way.
 
 ## Engineering Highlights
 
 ### Modular Command Architecture
-Engineered a scalable command hierarchy pattern utilizing custom class inheritance (`BaseCommand` and `ModerationCommand`). This abstracts validation, error handling, permission checks, and performance logging across 55+ independent feature modules, ensuring strict DRY (Don't Repeat Yourself) principles.
+
+Commands use a shared class hierarchy (`BaseCommand` and `ModerationCommand`). That layer handles validation, deferral, errors, permission checks, and moderation logging so each command only implements its own action. Staff rank runs from the server owner down through admins, senior moderators, moderators, helpers, and trial helpers. A member can only act on someone below them.
 
 ### Event-Driven Processing
-Implemented 18 distinct event handlers to process asynchronous interactions via webhooks and API gateways. Tracks and manages state changes to power automated voice channel management and dynamic user leveling.
+
+Gateway handlers cover messages, member joins and leaves, voice state, reactions, roles, and channels. Those events drive logging, automod, XP, tickets, and join-to-create voice channels.
 
 ### Data Persistence Layer
-Designed a hybrid data persistence layer. Uses MongoDB with targeted indexing to accelerate real-time data retrieval for moderation logs and ticket data, while leveraging local storage caching for time-sensitive, high-frequency operations.
 
-## Application Interfaces & Infrastructure
+MongoDB holds moderation history, tickets, XP, billing, and each server's settings. A few time-sensitive lists stay in local JSON so the hottest reads do not wait on a database round trip.
+
+## Application Interfaces
 
 ### 1. Production Environment (Live)
-Nemesis is deployed on a self-hosted Linux environment, utilizing PM2 for process management and zero-downtime restarts.
+
+Nemesis runs on a self-hosted Linux host. PM2 supervises the sharded bot and the dashboard API.
 
 ![Terminal/PM2 Architecture](assets/pm2-status.png)
 
-### 2. Web Dashboard UI (Frontend Prototype)
-Designed a modern, responsive frontend interface to visualize real-time moderation analytics, manage ticket routing, and configure active modules. The UI prototype establishes the data structure for the upcoming REST API integration.
+### 2. Web Dashboard
+
+The live dashboard reads and writes the same MongoDB documents as the bot. Server staff configure modules, map channels, review logs, and work tickets without giving the bot Administrator.
 
 ![Dashboard Overview](assets/dashboard-overview.png)
 
-### 3. Dashboard UI Prototypes & Feature Mapping
-Developed high-fidelity frontend prototypes to visualize the data structure and user flow for the REST API integration. These mockups demonstrate the administrative controls for the backend moderation logic:
+### 3. Dashboard Surfaces
 
-**Multi-Tenant Server Management:** Entry point for users to manage multiple Discord guilds with distinct subscription tiers and permission validations.
+**Server picker.** One login can manage many Discord servers. Each server has its own plan and its own settings.
+
 ![Server Selection](assets/dashboard-servers.png)
 
-**Modular Configuration:** Granular toggle system for server administrators to enable/disable specific event listeners and bot features.
+**Modules.** Toggles for the features that server is allowed to use. A module that the plan does not include stays locked.
+
 ![Modules Page](assets/dashboard-modules.png)
 
-**Granular Channel Control:** Per-channel overrides for global server settings, allowing distinct automod parameters (like link detection and image-only modes) based on channel context.
+**Channels.** Per-channel automod overrides (link filtering, image-only, and similar), plus the channel map that tells Nemesis which existing channel fills each slot after a custom `/setup`.
+
 ![Channel Settings](assets/dashboard-channels.png)
 
-**Dynamic Rule Engine:** Interface for the Quick Mute architecture, allowing users to configure custom punishment tiers and asynchronous timeout durations.
+**Quick Mod.** Punishment ladders and timeout lengths. Strikes escalate on a timer without a staff member typing each step.
+
 ![Quick Mute Settings](assets/dashboard-quick-mute.png)
 
-**Data Visualization:** Dashboard views for real-time moderation logs and active support tickets queried from the MongoDB database.
+**Logs and tickets.** Moderation history and open tickets, queried from MongoDB. Actions taken in Discord show up here, and staff can work tickets from the dashboard.
+
 ![Mod Logs](assets/dashboard-mod-log.png)
 ![Tickets](assets/dashboard-tickets.png)
