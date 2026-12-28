@@ -1,10 +1,18 @@
 # Nemesis: System Architecture & Documentation
 
-> **Note:** This repository is the public architecture and system design showcase for Nemesis. The core application repository is private.
+> **Note:** This repository is the public architecture and system design showcase for **Nemesis** ([nemesisbot.xyz](https://nemesisbot.xyz/)). The core application repository is private.
+
+Website: [nemesisbot.xyz](https://nemesisbot.xyz/) · [Features](https://nemesisbot.xyz/features) · [Commands](https://nemesisbot.xyz/commands) · [Compare vs MEE6/Dyno/Carl-bot](https://nemesisbot.xyz/compare) · [No Administrator](https://nemesisbot.xyz/no-administrator) · [MEE6 Alternative](https://nemesisbot.xyz/mee6-alternative) · [Pricing](https://nemesisbot.xyz/pricing) · [Invite](https://nemesisbot.xyz/invite)
 
 ## Overview
 
-Nemesis is a production moderation platform for Discord. It handles commands, logs, tickets, and automod in real time, and it scales across many servers with a sharded bot process. Each server keeps its own layout and settings. Staff use a web dashboard for the same data the bot writes.
+[Nemesis](https://nemesisbot.xyz/) is a production moderation platform for Discord. It handles commands, logs, tickets, and automod in real time, and it scales across many servers with a sharded bot process. Each server keeps its own layout and settings. Staff use a web dashboard for the same data the bot writes.
+
+- **Scope:** 69 slash commands and 6 right-click context menus (75 total) across 28 modules — **22 modules free forever** with no member cap, no time limit, and no card.
+- **No Administrator permission:** Uses 25 individual scoped permissions (4 required groups) instead of requesting Discord's `Administrator` flag.
+- **Key workflows:** Direct MEE6 XP migration via `/importxp` (plus Arcane export and CSV), DM-based support tickets, ban appeals (Pro), raid protection, Quick Mod rule ladders, and Server Sync across linked servers (Elite).
+- **In production:** Used by partnered Discord communities such as Tranium (~30,000 members).
+- **Operated by:** [Ordonez Technologies](https://ordoneztechnologies.com/) ([Eduardo Ordoñez](https://eduardoordonez.com/)). Not affiliated with unrelated products or bots named Nemesis on other domains (such as `nemesisbot.dev`).
 
 ## Tech Stack & Infrastructure
 
@@ -23,7 +31,7 @@ Three processes share one MongoDB database. The website never calls Discord itse
 |---------|------|
 | Discord bot | Production starts a sharding manager. One worker runs per Discord shard and handles slash commands, gateway events, XP, voice channels, mutes, and logging. A single process is used for development. |
 | Dashboard API | A separate Express process. It serves auth, settings, tickets, live channel watch, and billing. Every Discord call from the API goes through one rate-limited REST client. |
-| Website | Marketing pages and the staff dashboard at nemesisbot.xyz. |
+| Website | Marketing pages and the staff dashboard at [nemesisbot.xyz](https://nemesisbot.xyz/). |
 
 Background work that has to hit Discord (restoring channel access, granting level roles) is queued and sent to the shard that owns that server. The queue stays in-process unless Redis is configured, in which case jobs survive a worker restart.
 
